@@ -25,10 +25,12 @@ for _ in {1..45}; do
 done
 docker exec "$name-db" pg_isready -U bookstore -d bookstore >/dev/null
 
-options=()
+options=(-e MANAGEMENT_SERVER_PORT=9090)
 if [[ "$module" == order-service ]]; then
   rabbit_password=$(openssl rand -hex 16)
   docker run -d --name "$name-rabbitmq" --network "$network" --network-alias rabbitmq \
+    --hostname rabbitmq --user 999:999 \
+    --tmpfs /var/lib/rabbitmq:rw,nosuid,nodev,mode=0700,uid=999,gid=999 \
     -e RABBITMQ_DEFAULT_USER=bookstore -e "RABBITMQ_DEFAULT_PASS=$rabbit_password" \
     rabbitmq:4.0.4-management >/dev/null
   for _ in {1..60}; do
@@ -39,7 +41,7 @@ if [[ "$module" == order-service ]]; then
   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$work/private.pem" 2>/dev/null
   openssl pkey -in "$work/private.pem" -pubout -out "$work/public.pem"
   unlink "$work/private.pem"
-  options=(
+  options+=(
     -e RABBITMQ_HOST=rabbitmq -e RABBITMQ_USERNAME=bookstore -e "RABBITMQ_PASSWORD=$rabbit_password"
     -e ORDERS_CATALOG_SERVICE_URL=http://catalog-service:8081
     -e SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUER_URI=
@@ -51,7 +53,7 @@ fi
 docker run -d --name "$name-app" --network "$network" --network-alias "$module" -p '127.0.0.1::9090' \
   --mount "type=bind,source=${jars[0]},target=/app.jar,readonly" \
   -e "DB_URL=jdbc:postgresql://$module-db:5432/bookstore" -e DB_USERNAME=bookstore -e "DB_PASSWORD=$db_password" \
-  -e MANAGEMENT_SERVER_PORT=9090 -e MANAGEMENT_SERVER_ADDRESS=0.0.0.0 \
+  -e MANAGEMENT_SERVER_ADDRESS=0.0.0.0 \
   -e MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE=health,mappings \
   "${options[@]}" \
   eclipse-temurin@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89 java -jar /app.jar >/dev/null
