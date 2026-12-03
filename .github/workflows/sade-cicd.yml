@@ -1,0 +1,32 @@
+name: SADE CodeScan
+'on':
+  push:
+    branches:
+    - cicd-test
+permissions:
+  actions: read
+  contents: read
+  packages: read
+jobs:
+  sade:
+    uses: BoB-15th-SADE/sade-api/.github/workflows/sade-cicd.yml@170ee241b291cbb2ba2bfae0ccfa4fe38c8329ba
+    with:
+      build-tool: maven
+      server: ${{ vars.SADE_URL }}
+      source-id: ${{ vars.SADE_SOURCE_ID }}
+      ca-cert: ${{ vars.SADE_CA_CERT }}
+      scan-runner: ${{ vars.SADE_SCAN_RUNNER || vars.SADE_DEPLOY_RUNNER || 'ubuntu-latest'
+        }}
+      module: ${{ vars.SADE_DEPLOY_TARGETS == '' && vars.SADE_DEPLOY_SCRIPT != ''
+        && vars.SADE_CICD_MODULE || '.' }}
+      service: ${{ vars.SADE_DEPLOY_TARGETS == '' && vars.SADE_DEPLOY_SCRIPT != ''
+        && vars.SADE_SERVICE || '' }}
+      deploy-script: ${{ vars.SADE_DEPLOY_TARGETS == '' && vars.SADE_DEPLOY_SCRIPT
+        || '' }}
+      deploy-runner: ${{ vars.SADE_DEPLOY_RUNNER }}
+      deployment-environment: ${{ vars.SADE_DEPLOY_ENVIRONMENT || 'staging' }}
+      deploy-targets: ${{ vars.SADE_DEPLOY_TARGETS }}
+      maven-index-tool-ref: 170ee241b291cbb2ba2bfae0ccfa4fe38c8329ba
+    secrets:
+      SADE_CODE_SCAN_API_TOKEN: ${{ secrets.SADE_CODE_SCAN_API_TOKEN }}
+      SADE_MAVEN_TOKEN: ${{ secrets.SADE_MAVEN_TOKEN }}
