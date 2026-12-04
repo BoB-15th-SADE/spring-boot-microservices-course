@@ -13,7 +13,8 @@ on:
 jobs:
   build:
     name: Build
-    if: ${{ github.ref == 'refs/heads/main' }}
+    outputs:
+      ci-artifact-id: ${{ steps.ci.outputs.artifact-id }}
     runs-on: ubuntu-latest
     env:
       working-directory: ./order-service
@@ -51,24 +52,71 @@ jobs:
           echo "Pushing the image $DOCKER_IMAGE_NAME to Docker Hub..."
           docker push $DOCKER_IMAGE_NAME
 
-  sade:
-    name: SADE CI/CD
-    if: ${{ github.ref == 'refs/heads/cicd-test' }}
-    uses: BoB-15th-SADE/sade-api/.github/workflows/sade-cicd.yml@170ee241b291cbb2ba2bfae0ccfa4fe38c8329ba
-    permissions:
-      actions: read
-      contents: read
-      packages: read
-    with:
-      build-tool: maven
-      module: order-service
-      service: order-service
-      deploy-script: .github/scripts/sade-deploy-test.sh
-      deploy-runner: ${{ vars.SADE_DEPLOY_RUNNER }}
-      deployment-environment: ${{ vars.SADE_DEPLOY_ENVIRONMENT || 'staging' }}
-      server: ${{ vars.SADE_URL }}
-      source-id: ${{ vars.SADE_SOURCE_ID }}
-      ca-cert: ${{ vars.SADE_CA_CERT }}
-    secrets:
-      SADE_CODE_SCAN_API_TOKEN: ${{ secrets.SADE_CODE_SCAN_API_TOKEN }}
-      SADE_MAVEN_TOKEN: ${{ secrets.SADE_MAVEN_TOKEN }}
+      - name: Locate the JAR from Maven verify
+        id: jar
+        if: github.ref_name == 'cicd-test'
+        shell: bash
+        run: |
+          jars=(target/order-service-*.jar)
+          [[ ${#jars[@]} == 1 && -f "${jars[0]}" ]]
+          printf 'path=order-service/%s\n' "${jars[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: Collect CI evidence from the existing JAR
+        id: ci
+        if: github.ref_name == 'cicd-test'
+        uses: BoB-15th-SADE/sade-api/.github/actions/sade-action@170ee241b291cbb2ba2bfae0ccfa4fe38c8329ba
+        with:
+          phase: ci
+          jar: ${{ steps.jar.outputs.path }}
+          service: order-service
+          request-scan: 'false'
+
+      - name: Upload the verified JAR for test deployment
+        if: github.ref_name == 'cicd-test'
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-app-jar
+          path: ${{ steps.jar.outputs.path }}
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+  deploy:
+    name: Deploy verified JAR and scan
+    if: github.ref_name == 'cicd-test'
+    needs: build
+    runs-on: ${{ vars.SADE_DEPLOY_RUNNER }}
+    environment: ${{ vars.SADE_DEPLOY_ENVIRONMENT || 'staging' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Download the JAR from the existing build
+        uses: actions/download-artifact@v4
+        with:
+          name: verified-app-jar
+          path: order-service/target
+      - name: Deploy the downloaded JAR and read Actuator
+        id: rollout
+        shell: bash
+        env:
+          SADE_MODULE: order-service
+        run: bash .github/scripts/sade-deploy-test.sh
+      - name: Collect CD evidence and verify CodeScan
+        id: cd
+        uses: BoB-15th-SADE/sade-api/.github/actions/sade-action@170ee241b291cbb2ba2bfae0ccfa4fe38c8329ba
+        with:
+          phase: cd
+          ci-artifact-id: ${{ needs.build.outputs.ci-artifact-id }}
+          jar: ${{ steps.rollout.outputs.jar }}
+          mappings-url: ${{ steps.rollout.outputs.mappings-url }}
+          service: order-service
+          environment: ${{ vars.SADE_DEPLOY_ENVIRONMENT || 'staging' }}
+          deployment-version: ${{ github.sha }}
+          server: ${{ vars.SADE_URL }}
+          source-id: ${{ vars.SADE_SOURCE_ID }}
+          ca-cert: ${{ vars.SADE_CA_CERT }}
+        env:
+          SADE_CODE_SCAN_API_TOKEN: ${{ secrets.SADE_CODE_SCAN_API_TOKEN }}
