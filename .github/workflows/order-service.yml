@@ -64,7 +64,7 @@ jobs:
       - name: Collect CI evidence from the existing JAR
         id: ci
         if: github.ref_name == 'cicd-test'
-        uses: BoB-15th-SADE/sade-api/.github/actions/sade-action@170ee241b291cbb2ba2bfae0ccfa4fe38c8329ba
+        uses: BoB-15th-SADE/sade-api/.github/actions/sade-action@d6aa23aa1f45c565a4827a740f2bba79fe56e670
         with:
           phase: ci
           jar: ${{ steps.jar.outputs.path }}
@@ -106,7 +106,7 @@ jobs:
         run: bash .github/scripts/sade-deploy-test.sh
       - name: Collect CD evidence and verify CodeScan
         id: cd
-        uses: BoB-15th-SADE/sade-api/.github/actions/sade-action@170ee241b291cbb2ba2bfae0ccfa4fe38c8329ba
+        uses: BoB-15th-SADE/sade-api/.github/actions/sade-action@d6aa23aa1f45c565a4827a740f2bba79fe56e670
         with:
           phase: cd
           ci-artifact-id: ${{ needs.build.outputs.ci-artifact-id }}
